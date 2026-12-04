@@ -1,3 +1,4 @@
+# Confirm the canonical public listing URL once with HTTP status diagnostics.
 name: One-time Davidson capture validation
 on:
   push:
