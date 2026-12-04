@@ -4,7 +4,7 @@ Ordinary browser pagination; never use private endpoints or bypass challenges.
 Saves bounded month captures for monthly.py. Review classification separately.
 """
 import argparse
-from datetime import date, timedelta
+from datetime import datetime, timedelta
 import json
 from pathlib import Path
 import re
@@ -15,7 +15,7 @@ from uuid import UUID
 
 from listings import LISTING, check_page, parse_listing
 from monthly import dates
-from periods import backfill_months, closed_months
+from periods import CENTRAL, backfill_months, closed_months
 from report import parse
 
 PANEL = ".section---establishment-list"
@@ -90,7 +90,7 @@ def run(args):
         windows = [dates(args.month)]
     else:
         windows = list(closed_months(count=2))
-    if any(stop > date.today().replace(day=1) for _, stop in windows):
+    if any(stop > datetime.now(CENTRAL).date().replace(day=1) for _, stop in windows):
         raise ValueError("Only completed months may be captured")
     if args.manifest.exists():
         raise ValueError("Use a new manifest destination for each capture")
@@ -105,9 +105,11 @@ def run(args):
         page, detail = context.new_page(), context.new_page()
         page.set_default_timeout(12000)
         detail.set_default_timeout(12000)
-        resp = page.goto(LISTING, wait_until="domcontentloaded",timeout=25000)
+        # The portal's public landing page uses the no-trailing-slash URL.
+        resp = page.goto(LISTING.rstrip("/"), wait_until="domcontentloaded",timeout=25000)
         if not resp or not resp.ok:
-            raise ValueError("Could not load the official inspection listing")
+            status = f"HTTP {resp.status}" if resp is not None else "no response"
+            raise ValueError(f"Could not load the official inspection listing ({status})")
         ready(page)
         choice = page.get_by_label("County",exact=True)
         trigger(page, lambda: choice.select_option(label=args.county))
