@@ -58,7 +58,7 @@ def read_manifest(path, expected_county):
             if iid in seen and seen[iid] != row:
                 raise ValueError("Conflicting captures for the same inspection")
             seen[iid] = row
-    return list(seen.values()), checked, len(unknown), len(excluded)
+    return list(seen.values()), checked, len(unknown), len(excluded), permits
 
 SQL_UPSERT_EST = """INSERT INTO establishments
  (permit_id,name,street_address,county,classification)
@@ -76,18 +76,34 @@ SQL_UPSERT_FINDING = """INSERT INTO findings
  ON DUPLICATE KEY UPDATE code=VALUES(code),description=VALUES(description),
  inspector_note=VALUES(inspector_note)"""
 
+def apply_classifications(cursor, classifications, county):
+    """Only explicit judgments in this manifest change existing labels."""
+    if classifications:
+        cursor.executemany(
+            "UPDATE establishments SET classification=%s WHERE permit_id=%s AND county=%s",
+            [(tag,pid,county) for pid,tag in classifications.items()]
+        )
+
 def upsert(cursor, rows, county):
     checked = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
     for row in sorted(rows, key=lambda r: (r["date"], r["inspection_id"])):
         pid, iid = row["permit_id"], row["inspection_id"]
         cursor.execute(SQL_UPSERT_EST, (pid,row["restaurant"],row["address"],county))
-        cursor.execute(SQL_UPSERT_INS, (iid,pid,row["date"],row["type"],row["score"],
-                                      row["completed_reinspection"],row["source"],checked))
+        cursor.execute("SELECT permit_id,inspection_date,purpose,score,is_completed_reinspection "
+                       "FROM inspections WHERE inspection_id=%s FOR UPDATE", (iid,))
+        saved = cursor.fetchone()
+        former = (saved[0],saved[1].isoformat(),saved[2],saved[3],
+                  None if saved[4] is None else bool(saved[4])) if saved else None
+        current = (pid,row["date"],row["type"],row["score"],row["completed_reinspection"])
+        cursor.execute(SQL_UPSERT_INS, (iid,*current,row["source"],checked))
         cursor.execute("SELECT ordinal,code,description,inspector_note FROM findings "
                        "WHERE inspection_id=%s ORDER BY ordinal", (iid,))
         prior = cursor.fetchall()
         replacement = [(i,str(v["code"]),v["description"],v.get("inspector_note"))
                        for i,v in enumerate(row["violations"], 1)]
+        if former is not None and (former != current or list(prior) != replacement):
+            cursor.execute("UPDATE inspections SET failed=NULL,follow_up_required=NULL,"
+                           "status_evidence_url=NULL WHERE inspection_id=%s", (iid,))
         if list(prior) != replacement:
             # A revised report can reorder or remove findings. Do not transfer
             # manually verified flags to the wrong issue by reusing ordinals.
@@ -130,7 +146,7 @@ def main(argv=None):
     cn = None
     try:
         month, end = map(date.isoformat, dates(args.month))
-        rows, covered, unknown, excluded = read_manifest(args.manifest,args.county)
+        rows, covered, unknown, excluded, classifications = read_manifest(args.manifest,args.county)
         if month not in covered:
             raise ValueError("The requested reporting month was not verified in the manifest")
         if not args.offline:
@@ -141,6 +157,7 @@ def main(argv=None):
             cn.start_transaction()
             cursor = cn.cursor()
             upsert(cursor,rows,args.county)
+            apply_classifications(cursor,classifications,args.county)
             rows = list(history(cursor,args.county,end))
         else:
             rows = [r for r in rows if r["date"] < end]
