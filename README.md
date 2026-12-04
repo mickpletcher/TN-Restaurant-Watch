@@ -6,7 +6,7 @@ Track Tennessee restaurant inspection scores, violations, and reinspection histo
 
 ![Python tests](https://github.com/mickpletcher/TN-Restaurant-Watch/actions/workflows/ci.yml/badge.svg)
 
-- **Status:** Davidson County pilot. The offline pipeline is tested. Live unattended collection, a complete historical backfill, MySQL integration validation, and public hosting are not yet enabled.
+- **Status:** Davidson County pilot. The offline pipeline and disposable MySQL 8 integration pass CI. The portal returned HTTP 403 to the hosted GitHub runner; unattended capture and a complete historical backfill are not verified. No production collection or public report is enabled.
 - **Source:** [Tennessee Department of Health inspection portal](https://inspections.myhealthdepartment.com/tennessee/). Inspection documents are public agency records and are not relicensed by the repository's MIT license.
 - **Scope:** Only verified restaurant locations serving the public. The source's food service category also includes institutional kitchens. Unknown locations are held for review rather than quietly treated as restaurants.
 
@@ -27,6 +27,8 @@ Install Python 3.10 or later, the dependencies in `requirements.txt`, and Playwr
 python capture.py --county Davidson --month 2026-11 --permits local-permits.json --manifest ./local/2026-11.json
 python monthly.py --county Davidson --month 2026-11 --manifest ./local/2026-11.json --output ./local/report.xlsx --offline
 ```
+
+The live command needs authorized access to the inspection portal. A 403 means no verified capture; do not retry indefinitely or treat the result as zero records. The offline exporter can validate a reviewed manifest or use fictional tests while an approved source is being established.
 
 The collector uses Central Time and defaults to the last two completed months so the next run can pick up late postings. `--from-month` requires an independently verified historical lower bound; a portal date picker is not proof that records exist from that date. Use staged, bounded runs when validating coverage. Reuse the same inspection UUID on retries; never infer a result from the score alone.
 
