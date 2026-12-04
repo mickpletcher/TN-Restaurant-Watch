@@ -221,3 +221,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local captures, reports, and database material
+/local/
+local-permits.json
+*.xlsx
+*.sql.gz
+.env.*
+!.env.example

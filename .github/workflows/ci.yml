@@ -1,0 +1,50 @@
+name: Python tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ['3.10', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install 'openpyxl>=3.1,<4'
+      - run: python -m compileall capture.py listings.py monthly.py periods.py report.py workbook.py
+      - run: python -m unittest -v
+  mysql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ephemeral-local-test-root
+          MYSQL_DATABASE: restaurantwatch_test
+          MYSQL_USER: ci_runner
+          MYSQL_PASSWORD: ephemeral-local-test-user
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=8
+    env:
+      TN_RW_MYSQL_TEST: '1'
+      MYSQL_HOST: 127.0.0.1
+      MYSQL_DATABASE: restaurantwatch_test
+      MYSQL_USER: ci_runner
+      MYSQL_PASSWORD: ephemeral-local-test-user
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'openpyxl>=3.1,<4' 'mysql-connector-python>=9,<10'
+      - run: python -m unittest -v test_mysql
